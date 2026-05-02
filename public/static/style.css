@@ -1,1 +1,188 @@
-h1 { font-family: Arial, Helvetica, sans-serif; }
+/* AI 자동 고객응대 시스템 커스텀 스타일 */
+
+/* 관리자 탭 스타일 */
+.tab-btn {
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #64748b;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.tab-btn:hover {
+  color: #2563eb;
+}
+.tab-btn.active-tab {
+  color: #2563eb;
+  border-bottom-color: #2563eb;
+}
+
+/* 채팅 메시지 */
+.msg-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.msg-user .bubble {
+  background: #2563eb;
+  color: white;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem 1rem 0.25rem 1rem;
+  max-width: 70%;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.msg-bot {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.msg-bot .avatar {
+  width: 36px;
+  height: 36px;
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.msg-bot .bubble {
+  background: #f1f5f9;
+  color: #1e293b;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem 1rem 1rem 0.25rem;
+  max-width: 75%;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.msg-bot .meta {
+  font-size: 0.7rem;
+  color: #64748b;
+  margin-top: 0.25rem;
+}
+.source-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  margin-top: 0.25rem;
+}
+.source-card .title {
+  font-weight: 600;
+  color: #1e293b;
+}
+.source-card .snippet {
+  color: #64748b;
+  margin-top: 0.25rem;
+}
+
+/* 신뢰도 배지 */
+.conf-high { background: #d1fae5; color: #065f46; }
+.conf-mid { background: #fef3c7; color: #92400e; }
+.conf-low { background: #fee2e2; color: #991b1b; }
+
+/* 상태 배지 */
+.badge {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+.status-received { background: #dbeafe; color: #1e40af; }
+.status-analyzing { background: #fef3c7; color: #92400e; }
+.status-answered { background: #d1fae5; color: #065f46; }
+.status-escalated { background: #fed7aa; color: #9a3412; }
+.status-failed { background: #fee2e2; color: #991b1b; }
+.status-pending { background: #fef3c7; color: #92400e; }
+.status-in_progress { background: #dbeafe; color: #1e40af; }
+.status-resolved { background: #d1fae5; color: #065f46; }
+
+/* 통계 카드 */
+.stat-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+.stat-card .label {
+  font-size: 0.75rem;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.stat-card .value {
+  font-size: 1.875rem;
+  font-weight: 700;
+  margin-top: 0.25rem;
+  color: #0f172a;
+}
+.stat-card .icon {
+  font-size: 1.5rem;
+  opacity: 0.4;
+}
+
+/* 로딩 닷 */
+.dots span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  background: #94a3b8;
+  border-radius: 50%;
+  animation: dot-bounce 1.4s infinite ease-in-out both;
+}
+.dots span:nth-child(1) { animation-delay: -0.32s; }
+.dots span:nth-child(2) { animation-delay: -0.16s; }
+@keyframes dot-bounce {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1); }
+}
+
+/* 테이블 */
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: white;
+  font-size: 0.875rem;
+}
+table.data-table thead th {
+  background: #f8fafc;
+  text-align: left;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  color: #475569;
+  border-bottom: 1px solid #e2e8f0;
+}
+table.data-table tbody td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+table.data-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+/* 모달 */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 1rem;
+}
+.modal-box {
+  background: white;
+  border-radius: 0.75rem;
+  max-width: 720px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+}
