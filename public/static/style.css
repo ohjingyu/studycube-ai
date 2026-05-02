@@ -88,11 +88,24 @@
 
 /* 상태 배지 */
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   padding: 0.125rem 0.5rem;
   border-radius: 9999px;
   font-size: 0.7rem;
   font-weight: 500;
+  white-space: nowrap !important; /* 배지 내부 텍스트 줄바꿈 방지 */
+  word-break: keep-all;
+  overflow-wrap: normal;
+  line-height: 1.4;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.badge i {
+  flex-shrink: 0;
+}
+.badge * {
+  white-space: nowrap !important;
 }
 .status-received { background: #dbeafe; color: #1e40af; }
 .status-analyzing { background: #fef3c7; color: #92400e; }
@@ -158,13 +171,22 @@ table.data-table thead th {
   font-weight: 600;
   color: #475569;
   border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
 }
 table.data-table tbody td {
   padding: 0.75rem 1rem;
   border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
 }
 table.data-table tbody tr:hover {
   background: #f8fafc;
+}
+
+/* 상태/신뢰도 등 배지가 들어가는 셀은 줄바꿈 금지 */
+table.data-table td.nowrap,
+table.data-table th.nowrap {
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 /* 모달 */

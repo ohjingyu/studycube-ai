@@ -17,17 +17,65 @@
     }[c]));
   }
 
-  function statusBadge(status) {
-    return `<span class="badge status-${status}">${esc(status)}</span>`;
+  // =========================
+  // 상태 메타 (한글 라벨 + 아이콘 + 설명 + 색상)
+  // =========================
+  const INQUIRY_STATUS_META = {
+    received:   { label: '접수됨',   icon: 'fa-inbox',         desc: '문의가 접수되었으며 처리를 대기 중입니다.' },
+    analyzing:  { label: '분석중',   icon: 'fa-magnifying-glass-chart', desc: 'AI가 질의 의도와 키워드를 분석 중입니다.' },
+    answered:   { label: '답변완료', icon: 'fa-circle-check',  desc: 'AI 또는 상담원이 답변을 완료했습니다.' },
+    escalated:  { label: '상담원 이관', icon: 'fa-user-tie',   desc: '신뢰도 부족 또는 정책으로 상담원에게 이관되었습니다.' },
+    failed:     { label: '실패',     icon: 'fa-circle-xmark',  desc: '답변 생성에 실패했습니다. 관리자가 확인해야 합니다.' },
+  };
+
+  const ESCALATION_STATUS_META = {
+    pending:     { label: '대기',   icon: 'fa-hourglass-half', desc: '아직 담당자가 처리하지 않은 상태입니다.' },
+    in_progress: { label: '진행중', icon: 'fa-spinner',        desc: '담당 상담원이 처리 중입니다.' },
+    resolved:    { label: '해결됨', icon: 'fa-circle-check',   desc: '답변이 완료되어 마감된 건입니다.' },
+  };
+
+  const REASON_META = {
+    low_confidence:  { label: '신뢰도 낮음', icon: 'fa-gauge-low',     hint: 'AI 답변 신뢰도가 45% 미만이라 자동 이관되었습니다.' },
+    policy_block:    { label: '정책 이관',   icon: 'fa-shield-halved', hint: '민감/분쟁성 키워드가 감지되어 자동 차단되었습니다.' },
+    model_failure:   { label: '모델 실패',   icon: 'fa-triangle-exclamation', hint: 'AI 답변 생성에 실패하여 상담원이 응대해야 합니다.' },
+    manual:          { label: '수동 이관',   icon: 'fa-hand',          hint: '상담원이 직접 등록한 이관 건입니다.' },
+  };
+
+  const SOURCE_META = {
+    gemini:       { label: 'AI(Gemini)',  icon: 'fa-robot',         color: 'bg-indigo-100 text-indigo-700' },
+    faq_template: { label: 'FAQ 템플릿',  icon: 'fa-clipboard-list', color: 'bg-slate-200 text-slate-700' },
+    agent:        { label: '상담원 답변', icon: 'fa-user-tie',      color: 'bg-emerald-100 text-emerald-700' },
+  };
+
+  function inquiryStatusBadge(status) {
+    const m = INQUIRY_STATUS_META[status] || { label: status, icon: 'fa-circle', desc: '' };
+    return `<span class="badge status-${status}" title="${esc(m.desc)}"><i class="fas ${m.icon} mr-1"></i>${esc(m.label)}</span>`;
+  }
+
+  function escalationStatusBadge(status) {
+    const m = ESCALATION_STATUS_META[status] || { label: status, icon: 'fa-circle', desc: '' };
+    return `<span class="badge status-${status}" title="${esc(m.desc)}"><i class="fas ${m.icon} mr-1"></i>${esc(m.label)}</span>`;
+  }
+
+  function reasonBadge(reason) {
+    const m = REASON_META[reason] || { label: reason || '-', icon: 'fa-circle-info', hint: '' };
+    return `<span class="badge bg-orange-100 text-orange-800" title="${esc(m.hint)}"><i class="fas ${m.icon} mr-1"></i>${esc(m.label)}</span>`;
+  }
+
+  function sourceBadge(source) {
+    const m = SOURCE_META[source] || { label: source || '-', icon: 'fa-circle', color: 'bg-slate-200 text-slate-700' };
+    return `<span class="badge ${m.color}"><i class="fas ${m.icon} mr-1"></i>${esc(m.label)}</span>`;
   }
 
   function confBadge(conf) {
-    if (conf == null) return '';
+    if (conf == null) return '<span class="text-slate-300 text-xs">-</span>';
     const pct = Math.round(conf * 100);
     let cls = 'conf-low';
-    if (pct >= 70) cls = 'conf-high';
-    else if (pct >= 45) cls = 'conf-mid';
-    return `<span class="badge ${cls}">${pct}%</span>`;
+    let label = '낮음';
+    let icon = 'fa-gauge-low';
+    if (pct >= 70) { cls = 'conf-high'; label = '높음'; icon = 'fa-gauge-high'; }
+    else if (pct >= 45) { cls = 'conf-mid'; label = '보통'; icon = 'fa-gauge'; }
+    return `<span class="badge ${cls}" title="신뢰도 ${pct}% (${label})"><i class="fas ${icon} mr-1"></i>${pct}% · ${label}</span>`;
   }
 
   function fmtDate(s) {
@@ -35,6 +83,22 @@
     const d = new Date(s + (s.includes('Z') ? '' : 'Z'));
     if (isNaN(d.getTime())) return s;
     return d.toLocaleString('ko-KR', { hour12: false });
+  }
+
+  function timeAgo(s) {
+    if (!s) return '';
+    const d = new Date(s + (s.includes('Z') ? '' : 'Z'));
+    if (isNaN(d.getTime())) return '';
+    const diff = (Date.now() - d.getTime()) / 1000;
+    if (diff < 60) return '방금 전';
+    if (diff < 3600) return Math.floor(diff / 60) + '분 전';
+    if (diff < 86400) return Math.floor(diff / 3600) + '시간 전';
+    return Math.floor(diff / 86400) + '일 전';
+  }
+
+  function channelLabel(ch) {
+    const map = { chat: '채팅', email: '이메일', form: '입력폼', web: '웹' };
+    return map[ch] || ch || '-';
   }
 
   // =========================
@@ -118,7 +182,7 @@
 
       const dailyRows = (s.daily || []).map(r => `<tr><td>${esc(r.d)}</td><td class="text-right">${r.cnt}</td></tr>`).join('') || '<tr><td colspan="2" class="text-slate-400 text-center">데이터 없음</td></tr>';
 
-      const channelRows = (s.by_channel || []).map(r => `<tr><td>${esc(r.channel)}</td><td class="text-right">${r.cnt}</td></tr>`).join('') || '<tr><td colspan="2" class="text-slate-400 text-center">데이터 없음</td></tr>';
+      const channelRows = (s.by_channel || []).map(r => `<tr><td>${channelLabel(r.channel)}</td><td class="text-right">${r.cnt}</td></tr>`).join('') || '<tr><td colspan="2" class="text-slate-400 text-center">데이터 없음</td></tr>';
 
       tabContent.innerHTML = `
         <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-6">
@@ -149,6 +213,7 @@
 
         <div class="mt-4 bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-sm text-yellow-800">
           <i class="fas fa-circle-info mr-1"></i>대기 중 에스컬레이션: <strong>${s.pending_escalations}</strong>건
+          ${s.pending_escalations > 0 ? '<button class="ml-2 text-blue-600 underline" onclick="document.querySelector(\'[data-tab=escalations]\').click()">바로 처리하기 →</button>' : ''}
         </div>
       `;
     } catch (err) {
@@ -157,20 +222,33 @@
   }
 
   // =========================
-  // 문의 목록
+  // 문의 목록 (상태 표시 강화 + 행 클릭으로 상세)
   // =========================
   async function renderInquiries() {
     tabContent.innerHTML = `
       <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="mb-3">
+          <h3 class="font-semibold text-slate-800 mb-1">
+            <i class="fas fa-inbox text-blue-500 mr-1"></i>문의 목록
+          </h3>
+          <p class="text-xs text-slate-500">상태 배지에 마우스를 올리면 의미를 확인할 수 있습니다. 행 또는 [상세] 버튼을 클릭해 답변/근거 문서를 확인하세요.</p>
+        </div>
+
+        <!-- 상태 범례 -->
+        <div class="flex flex-wrap gap-2 mb-4 text-xs">
+          ${Object.keys(INQUIRY_STATUS_META).map(k => `
+            <span class="inline-flex items-center gap-1 text-slate-600">
+              ${inquiryStatusBadge(k)}
+              <span class="text-slate-400">${esc(INQUIRY_STATUS_META[k].desc)}</span>
+            </span>
+          `).join('<span class="text-slate-300">·</span>')}
+        </div>
+
         <div class="flex flex-wrap gap-2 mb-4">
-          <input id="iq-search" placeholder="검색어..." class="px-3 py-2 border border-slate-300 rounded-lg text-sm flex-1 min-w-[200px]" />
+          <input id="iq-search" placeholder="검색어 (문의 내용에서 찾기)" class="px-3 py-2 border border-slate-300 rounded-lg text-sm flex-1 min-w-[200px]" />
           <select id="iq-status" class="px-3 py-2 border border-slate-300 rounded-lg text-sm">
             <option value="">전체 상태</option>
-            <option value="answered">답변완료</option>
-            <option value="escalated">이관됨</option>
-            <option value="failed">실패</option>
-            <option value="received">접수</option>
-            <option value="analyzing">분석중</option>
+            ${Object.keys(INQUIRY_STATUS_META).map(k => `<option value="${k}">${INQUIRY_STATUS_META[k].label}</option>`).join('')}
           </select>
           <select id="iq-channel" class="px-3 py-2 border border-slate-300 rounded-lg text-sm">
             <option value="">전체 채널</option>
@@ -183,11 +261,14 @@
             <i class="fas fa-search mr-1"></i>조회
           </button>
         </div>
+        <div id="iq-summary" class="text-xs text-slate-500 mb-2"></div>
         <div id="iq-table"></div>
       </div>`;
 
     document.getElementById('iq-refresh').addEventListener('click', loadInquiries);
     document.getElementById('iq-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadInquiries(); });
+    document.getElementById('iq-status').addEventListener('change', loadInquiries);
+    document.getElementById('iq-channel').addEventListener('change', loadInquiries);
     loadInquiries();
   }
 
@@ -200,10 +281,22 @@
     if (status) params.set('status', status);
     if (channel) params.set('channel', channel);
 
+    const summaryEl = document.getElementById('iq-summary');
+    const tableEl = document.getElementById('iq-table');
+    tableEl.innerHTML = '<div class="text-center py-6 text-slate-400"><i class="fas fa-spinner fa-spin"></i> 불러오는 중...</div>';
+
     const res = await fetch('/api/admin/inquiries?' + params);
     const data = await res.json();
     const list = data.inquiries || [];
-    const tableEl = document.getElementById('iq-table');
+
+    // 상태별 카운트 요약
+    const counts = list.reduce((m, i) => { m[i.status] = (m[i.status] || 0) + 1; return m; }, {});
+    const summary = Object.keys(counts).map(k =>
+      `<span class="mr-3">${inquiryStatusBadge(k)} ${counts[k]}건</span>`
+    ).join('');
+    summaryEl.innerHTML = list.length > 0
+      ? `총 <strong>${list.length}</strong>건 · ${summary}`
+      : '';
 
     if (list.length === 0) {
       tableEl.innerHTML = '<div class="text-center py-8 text-slate-400">조회된 문의가 없습니다</div>';
@@ -215,32 +308,44 @@
       <table class="data-table">
         <thead><tr>
           <th>ID</th><th>채널</th><th>고객</th><th>문의 내용</th>
-          <th>상태</th><th>신뢰도</th><th>이관</th><th>접수일시</th><th></th>
+          <th class="nowrap">상태</th><th class="nowrap">신뢰도</th><th class="nowrap">이관</th>
+          <th>접수일시</th><th></th>
         </tr></thead>
         <tbody>
-          ${list.map(i => `
-            <tr>
-              <td>#${i.id}</td>
-              <td>${esc(i.channel)}</td>
-              <td>${esc(i.customer_name || '-')}</td>
-              <td class="max-w-md truncate" title="${esc(i.question_text)}">${esc(i.question_text)}</td>
-              <td>${statusBadge(i.status)}</td>
-              <td>${confBadge(i.last_confidence)}</td>
-              <td>${i.escalation_count > 0 ? '<i class="fas fa-user-tie text-orange-500"></i>' : '-'}</td>
-              <td class="text-xs text-slate-500">${fmtDate(i.created_at)}</td>
-              <td><button class="iq-detail text-blue-600 hover:underline text-sm" data-id="${i.id}">상세</button></td>
-            </tr>
-          `).join('')}
+          ${list.map(i => {
+            const escFlag = i.escalation_count > 0;
+            return `
+            <tr class="iq-row cursor-pointer" data-id="${i.id}">
+              <td class="font-mono text-xs">#${i.id}</td>
+              <td><span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">${esc(channelLabel(i.channel))}</span></td>
+              <td>${esc(i.customer_name || '익명')}${i.customer_email ? `<div class="text-xs text-slate-400">${esc(i.customer_email)}</div>` : ''}</td>
+              <td class="max-w-md"><div class="truncate" title="${esc(i.question_text)}">${esc(i.question_text)}</div></td>
+              <td class="nowrap">${inquiryStatusBadge(i.status)}</td>
+              <td class="nowrap">${confBadge(i.last_confidence)}</td>
+              <td class="text-center">${escFlag ? `<span title="에스컬레이션 ${i.escalation_count}건"><i class="fas fa-user-tie text-orange-500"></i> ${i.escalation_count}</span>` : '<span class="text-slate-300">-</span>'}</td>
+              <td class="text-xs text-slate-500">
+                <div>${fmtDate(i.created_at)}</div>
+                <div class="text-slate-400">${timeAgo(i.created_at)}</div>
+              </td>
+              <td><button class="iq-detail px-2 py-1 text-blue-600 hover:bg-blue-50 rounded text-xs" data-id="${i.id}">상세 ▸</button></td>
+            </tr>`;
+          }).join('')}
         </tbody>
       </table></div>`;
 
+    // 행 전체 클릭 → 상세 (단, 버튼 클릭은 이벤트 버블링 막음)
+    tableEl.querySelectorAll('.iq-row').forEach(row => {
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        showInquiryDetail(row.dataset.id);
+      });
+    });
     tableEl.querySelectorAll('.iq-detail').forEach(b => {
-      b.addEventListener('click', () => showInquiryDetail(b.dataset.id));
+      b.addEventListener('click', (e) => { e.stopPropagation(); showInquiryDetail(b.dataset.id); });
     });
   }
 
   async function showInquiryDetail(id) {
-    const res = await fetch('/api/admin/inquiries').catch(()=>null); // ensure authed; not strict
     const r = await fetch('/api/inquiries/' + id);
     const d = await r.json();
     if (!r.ok) { alert('조회 실패: ' + (d.error || '')); return; }
@@ -252,8 +357,8 @@
 
     const respHtml = responses.map(r => `
       <div class="border border-slate-200 rounded-lg p-3 mb-2 bg-slate-50">
-        <div class="flex items-center gap-2 mb-1 text-xs">
-          <span class="badge bg-slate-200 text-slate-700">${esc(r.source)}</span>
+        <div class="flex items-center gap-2 mb-1 text-xs flex-wrap">
+          ${sourceBadge(r.source)}
           ${confBadge(r.confidence)}
           <span class="text-slate-500">${esc(r.model_name || '')}</span>
           <span class="ml-auto text-slate-400">${fmtDate(r.created_at)}</span>
@@ -272,13 +377,13 @@
 
     const escsHtml = escs.map(e => `
       <div class="border border-orange-200 bg-orange-50 rounded-lg p-3 mb-2">
-        <div class="flex items-center gap-2 text-xs mb-1">
-          ${statusBadge(e.status)}
-          <span class="text-slate-700">사유: <strong>${esc(e.reason)}</strong></span>
-          ${e.agent_name ? `<span class="text-slate-500">담당: ${esc(e.agent_name)}</span>` : ''}
+        <div class="flex items-center gap-2 text-xs mb-1 flex-wrap">
+          ${escalationStatusBadge(e.status)}
+          ${reasonBadge(e.reason)}
+          ${e.agent_name ? `<span class="text-slate-500"><i class="fas fa-user mr-1"></i>${esc(e.agent_name)}</span>` : ''}
           <span class="ml-auto text-slate-400">${fmtDate(e.created_at)}</span>
         </div>
-        ${e.resolution_note ? `<div class="text-sm">${esc(e.resolution_note)}</div>` : ''}
+        ${e.resolution_note ? `<div class="text-sm bg-white p-2 rounded border border-orange-100 mt-1">${esc(e.resolution_note)}</div>` : ''}
       </div>`).join('') || '<div class="text-slate-400 text-sm">에스컬레이션 없음</div>';
 
     const html = `
@@ -291,9 +396,13 @@
           <div class="p-5 space-y-4">
             <div>
               <div class="text-xs text-slate-500 mb-1">고객 / 채널 / 상태</div>
-              <div class="text-sm">${esc(inq.customer_name || '익명')} ${inq.customer_email ? `(${esc(inq.customer_email)})` : ''}
-                · ${esc(inq.channel)} · ${statusBadge(inq.status)}</div>
-              <div class="text-xs text-slate-400 mt-1">${fmtDate(inq.created_at)}</div>
+              <div class="text-sm flex items-center gap-2 flex-wrap">
+                <span>${esc(inq.customer_name || '익명')} ${inq.customer_email ? `(${esc(inq.customer_email)})` : ''}</span>
+                <span class="text-slate-400">·</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">${channelLabel(inq.channel)}</span>
+                ${inquiryStatusBadge(inq.status)}
+              </div>
+              <div class="text-xs text-slate-400 mt-1">${fmtDate(inq.created_at)} (${timeAgo(inq.created_at)})</div>
             </div>
             <div>
               <div class="text-xs text-slate-500 mb-1">문의 내용</div>
@@ -329,93 +438,261 @@
   }
 
   // =========================
-  // 에스컬레이션
+  // 에스컬레이션 - 카드형 + 인라인 답변
   // =========================
   async function renderEscalations() {
     tabContent.innerHTML = `
       <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="mb-3">
+          <h3 class="font-semibold text-slate-800 mb-1">
+            <i class="fas fa-user-tie text-orange-500 mr-1"></i>에스컬레이션 처리
+          </h3>
+          <p class="text-xs text-slate-500">각 카드에서 바로 답변을 작성·전송할 수 있습니다. [답변 전송 후 마감]을 누르면 응답이 저장되고 상태가 ‘해결됨’으로 자동 변경됩니다.</p>
+        </div>
+
+        <!-- 상태 범례 -->
+        <div class="flex flex-wrap gap-3 mb-4 text-xs items-center">
+          ${Object.keys(ESCALATION_STATUS_META).map(k => `
+            <span class="inline-flex items-center gap-1">
+              ${escalationStatusBadge(k)}
+              <span class="text-slate-400">${esc(ESCALATION_STATUS_META[k].desc)}</span>
+            </span>
+          `).join('')}
+        </div>
+
         <div class="flex flex-wrap gap-2 mb-4">
           <select id="es-status" class="px-3 py-2 border border-slate-300 rounded-lg text-sm">
-            <option value="">전체 상태</option>
-            <option value="pending">대기</option>
+            <option value="pending">대기 (기본)</option>
             <option value="in_progress">진행중</option>
-            <option value="resolved">해결</option>
+            <option value="resolved">해결됨</option>
+            <option value="">전체</option>
           </select>
           <button id="es-refresh" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm">
-            <i class="fas fa-search mr-1"></i>조회
+            <i class="fas fa-rotate mr-1"></i>새로고침
           </button>
         </div>
-        <div id="es-table"></div>
+        <div id="es-summary" class="text-xs text-slate-500 mb-2"></div>
+        <div id="es-list"></div>
       </div>`;
     document.getElementById('es-refresh').addEventListener('click', loadEscalations);
+    document.getElementById('es-status').addEventListener('change', loadEscalations);
     loadEscalations();
   }
 
   async function loadEscalations() {
     const status = document.getElementById('es-status').value;
+    const summaryEl = document.getElementById('es-summary');
+    const el = document.getElementById('es-list');
+    el.innerHTML = '<div class="text-center py-6 text-slate-400"><i class="fas fa-spinner fa-spin"></i> 불러오는 중...</div>';
+
     const res = await fetch('/api/admin/escalations' + (status ? `?status=${status}` : ''));
     const data = await res.json();
     const list = data.escalations || [];
-    const el = document.getElementById('es-table');
+
+    // 답변 시점 비교를 위해 상세 응답을 함께 가져오기 (병렬)
+    const detailMap = {};
+    await Promise.all(list.map(async (e) => {
+      try {
+        const r = await fetch('/api/inquiries/' + e.inquiry_id);
+        if (r.ok) detailMap[e.inquiry_id] = await r.json();
+      } catch (_) {}
+    }));
+
+    const counts = list.reduce((m, e) => { m[e.status] = (m[e.status] || 0) + 1; return m; }, {});
+    summaryEl.innerHTML = list.length > 0
+      ? `총 <strong>${list.length}</strong>건 · ${Object.keys(counts).map(k => `${escalationStatusBadge(k)} ${counts[k]}건`).join(' &nbsp; ')}`
+      : '';
 
     if (list.length === 0) {
-      el.innerHTML = '<div class="text-center py-8 text-slate-400">조회된 에스컬레이션이 없습니다</div>';
+      el.innerHTML = '<div class="text-center py-12 text-slate-400"><i class="fas fa-circle-check text-4xl mb-2 text-emerald-300"></i><div>처리할 에스컬레이션이 없습니다 🎉</div></div>';
       return;
     }
 
-    el.innerHTML = `
-      <div class="overflow-x-auto">
-      <table class="data-table">
-        <thead><tr>
-          <th>ID</th><th>문의 ID</th><th>고객</th><th>문의 내용</th>
-          <th>사유</th><th>상태</th><th>담당</th><th>발생일시</th><th>처리</th>
-        </tr></thead>
-        <tbody>
-          ${list.map(e => `
-            <tr>
-              <td>#${e.id}</td>
-              <td><button class="text-blue-600 underline iq-link" data-id="${e.inquiry_id}">#${e.inquiry_id}</button></td>
-              <td>${esc(e.customer_name || '-')}</td>
-              <td class="max-w-sm truncate" title="${esc(e.question_text)}">${esc(e.question_text)}</td>
-              <td><code class="text-xs">${esc(e.reason)}</code></td>
-              <td>${statusBadge(e.status)}</td>
-              <td>${esc(e.agent_name || '-')}</td>
-              <td class="text-xs text-slate-500">${fmtDate(e.created_at)}</td>
-              <td>
-                <button class="es-act text-blue-600 hover:underline text-xs" data-id="${e.id}" data-status="${e.status}">처리</button>
-              </td>
-            </tr>`).join('')}
-        </tbody>
-      </table></div>`;
+    el.innerHTML = list.map(e => renderEscalationCard(e, detailMap[e.inquiry_id])).join('');
 
-    el.querySelectorAll('.iq-link').forEach(b => b.addEventListener('click', () => showInquiryDetail(b.dataset.id)));
-    el.querySelectorAll('.es-act').forEach(b => b.addEventListener('click', () => handleEscalation(b.dataset.id, b.dataset.status)));
+    // 이벤트 바인딩
+    el.querySelectorAll('.es-card').forEach(card => bindEscalationCard(card));
   }
 
-  async function handleEscalation(id, currentStatus) {
-    const nextStatus = prompt(`현재 상태: ${currentStatus}\n변경할 상태를 입력하세요 (pending / in_progress / resolved):`, 'in_progress');
-    if (!nextStatus) return;
-    if (!['pending', 'in_progress', 'resolved'].includes(nextStatus)) {
-      alert('유효하지 않은 상태입니다.');
-      return;
-    }
-    const note = prompt('처리 메모 (선택):', '') || '';
+  function renderEscalationCard(e, detail) {
+    const inq = detail?.inquiry;
+    const responses = detail?.responses || [];
+    // AI가 만든 마지막 답변 (참고용)
+    const aiResp = responses.filter(r => r.source === 'gemini' || r.source === 'faq_template').slice(-1)[0];
+    const agentResp = responses.find(r => r.source === 'agent');
+    const isResolved = e.status === 'resolved';
 
-    const payload = { status: nextStatus };
-    if (currentUser && currentUser.role !== 'customer') {
-      payload.assigned_agent_id = currentUser.id;
-    }
-    if (note) payload.resolution_note = note;
+    const aiSection = aiResp ? `
+      <details class="mt-2 bg-slate-50 border border-slate-200 rounded p-2">
+        <summary class="cursor-pointer text-xs text-slate-600 flex items-center gap-2">
+          ${sourceBadge(aiResp.source)} ${confBadge(aiResp.confidence)}
+          <span>AI가 제안한 답변 보기 (참고용)</span>
+        </summary>
+        <div class="mt-2 text-xs whitespace-pre-wrap text-slate-700 bg-white p-2 rounded border border-slate-200">${esc(aiResp.answer_text)}</div>
+        <button class="es-copy-ai mt-2 text-xs text-blue-600 hover:underline">
+          <i class="fas fa-clone mr-1"></i>이 답변을 답변창에 채우기
+        </button>
+      </details>
+    ` : '';
 
-    const res = await fetch('/api/admin/escalations/' + id, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      loadEscalations();
-    } else {
-      alert('처리 실패');
+    const agentSection = agentResp ? `
+      <div class="mt-2 bg-emerald-50 border border-emerald-200 rounded p-2 text-xs">
+        ${sourceBadge('agent')} <span class="text-slate-500 ml-1">${fmtDate(agentResp.created_at)}</span>
+        <div class="mt-1 whitespace-pre-wrap text-slate-800">${esc(agentResp.answer_text)}</div>
+      </div>
+    ` : '';
+
+    const replyForm = !isResolved ? `
+      <div class="mt-3 border-t border-slate-200 pt-3">
+        <label class="block text-xs font-semibold text-slate-700 mb-1">
+          <i class="fas fa-reply text-blue-500 mr-1"></i>상담원 답변 작성
+        </label>
+        <textarea class="es-answer w-full px-3 py-2 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          rows="4" placeholder="고객님께 전달할 답변을 작성해 주세요. (Ctrl+Enter 로 즉시 전송 후 마감)"></textarea>
+        <input type="text" class="es-note mt-2 w-full px-3 py-1.5 border border-slate-200 rounded text-xs"
+          placeholder="처리 메모 (내부용, 선택)" />
+        <div class="mt-2 flex flex-wrap gap-2 items-center">
+          <button class="es-send-close px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-sm">
+            <i class="fas fa-paper-plane mr-1"></i>답변 전송 후 마감
+          </button>
+          <button class="es-send-progress px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm">
+            <i class="fas fa-floppy-disk mr-1"></i>임시저장 (진행중)
+          </button>
+          <button class="es-mark-pending px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded text-sm">
+            <i class="fas fa-rotate-left mr-1"></i>대기로 되돌림
+          </button>
+          <span class="es-msg ml-auto text-xs"></span>
+        </div>
+      </div>
+    ` : `
+      <div class="mt-3 border-t border-slate-200 pt-3 text-xs text-emerald-700">
+        <i class="fas fa-circle-check mr-1"></i>이미 마감된 건입니다.
+        ${e.resolved_at ? `<span class="text-slate-500">(${fmtDate(e.resolved_at)})</span>` : ''}
+        ${e.resolution_note ? `<div class="mt-1 text-slate-700 bg-emerald-50 p-2 rounded border border-emerald-100">${esc(e.resolution_note)}</div>` : ''}
+      </div>
+    `;
+
+    return `
+      <div class="es-card border border-slate-200 rounded-xl bg-white p-4 mb-3" data-esc-id="${e.id}" data-inq-id="${e.inquiry_id}">
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+          <span class="font-mono text-xs text-slate-400">#${e.id}</span>
+          ${escalationStatusBadge(e.status)}
+          ${reasonBadge(e.reason)}
+          <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">${channelLabel(e.channel)}</span>
+          <span class="text-sm text-slate-700">${esc(e.customer_name || '익명')}</span>
+          ${inq?.customer_email ? `<span class="text-xs text-slate-400">${esc(inq.customer_email)}</span>` : ''}
+          ${e.agent_name ? `<span class="text-xs text-slate-500"><i class="fas fa-user mr-1"></i>${esc(e.agent_name)}</span>` : ''}
+          <span class="ml-auto text-xs text-slate-400" title="${fmtDate(e.created_at)}">${timeAgo(e.created_at)}</span>
+        </div>
+
+        <div class="bg-blue-50 border border-blue-100 rounded p-3 text-sm whitespace-pre-wrap mb-2">
+          <div class="text-xs text-slate-500 mb-1">
+            <i class="fas fa-message mr-1"></i>고객 문의 내용
+            <button class="es-detail ml-2 text-blue-600 hover:underline" data-id="${e.inquiry_id}">전체 상세 ▸</button>
+          </div>
+          ${esc(e.question_text)}
+        </div>
+
+        ${aiSection}
+        ${agentSection}
+        ${replyForm}
+      </div>
+    `;
+  }
+
+  function bindEscalationCard(card) {
+    const escId = card.dataset.escId;
+    const answerEl = card.querySelector('.es-answer');
+    const noteEl = card.querySelector('.es-note');
+    const msgEl = card.querySelector('.es-msg');
+    const detailBtn = card.querySelector('.es-detail');
+    const copyBtn = card.querySelector('.es-copy-ai');
+    const sendCloseBtn = card.querySelector('.es-send-close');
+    const sendProgressBtn = card.querySelector('.es-send-progress');
+    const markPendingBtn = card.querySelector('.es-mark-pending');
+
+    if (detailBtn) {
+      detailBtn.addEventListener('click', () => showInquiryDetail(detailBtn.dataset.id));
+    }
+
+    if (copyBtn && answerEl) {
+      copyBtn.addEventListener('click', () => {
+        const aiText = card.querySelector('details .text-slate-700')?.textContent || '';
+        if (aiText.trim()) {
+          answerEl.value = aiText.trim();
+          answerEl.focus();
+        }
+      });
+    }
+
+    async function sendReply(close) {
+      if (!answerEl) return;
+      const text = (answerEl.value || '').trim();
+      if (text.length < 2) {
+        msgEl.textContent = '답변 내용을 입력해 주세요.';
+        msgEl.className = 'es-msg ml-auto text-xs text-red-500';
+        answerEl.focus();
+        return;
+      }
+      const note = (noteEl?.value || '').trim();
+      msgEl.textContent = '전송 중...';
+      msgEl.className = 'es-msg ml-auto text-xs text-slate-500';
+      sendCloseBtn.disabled = true;
+      sendProgressBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/admin/escalations/' + escId + '/reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            answer_text: text,
+            agent_id: currentUser?.id,
+            resolution_note: note || undefined,
+            close,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msgEl.textContent = '실패: ' + (data.error || '');
+          msgEl.className = 'es-msg ml-auto text-xs text-red-500';
+          return;
+        }
+        msgEl.textContent = close ? '답변 전송 후 마감되었습니다.' : '임시 저장되었습니다.';
+        msgEl.className = 'es-msg ml-auto text-xs text-emerald-600';
+        // 0.6초 후 목록 다시 로드
+        setTimeout(loadEscalations, 600);
+      } catch (err) {
+        msgEl.textContent = '네트워크 오류';
+        msgEl.className = 'es-msg ml-auto text-xs text-red-500';
+      } finally {
+        sendCloseBtn.disabled = false;
+        sendProgressBtn.disabled = false;
+      }
+    }
+
+    if (sendCloseBtn) sendCloseBtn.addEventListener('click', () => sendReply(true));
+    if (sendProgressBtn) sendProgressBtn.addEventListener('click', () => sendReply(false));
+
+    // Ctrl/Cmd + Enter → 전송 후 마감
+    if (answerEl) {
+      answerEl.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          sendReply(true);
+        }
+      });
+    }
+
+    if (markPendingBtn) {
+      markPendingBtn.addEventListener('click', async () => {
+        if (!confirm('이 건을 다시 [대기]로 되돌리시겠습니까?')) return;
+        await fetch('/api/admin/escalations/' + escId, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'pending' }),
+        });
+        loadEscalations();
+      });
     }
   }
 

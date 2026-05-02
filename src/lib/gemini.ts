@@ -3,6 +3,34 @@
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
+/**
+ * Gemini가 반환한 텍스트에서 JSON을 견고하게 파싱
+ * - 코드 펜스 제거
+ * - 흔한 오타 보정 (예: ""key" → "key")
+ * - 첫 { ... 마지막 } 사이만 추출
+ */
+function robustJsonParse(text: string): any | null {
+  if (!text) return null;
+  let s = text.trim();
+  // 코드 펜스 제거
+  s = s.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '');
+  // 첫 '{' ~ 마지막 '}' 추출
+  const start = s.indexOf('{');
+  const end = s.lastIndexOf('}');
+  if (start !== -1 && end > start) s = s.slice(start, end + 1);
+
+  // 1차 시도
+  try { return JSON.parse(s); } catch {}
+
+  // 흔한 오타 보정: ""key" → "key" / "" → "
+  let fixed = s.replace(/""(\w+)"/g, '"$1"');
+  // 트레일링 콤마 제거
+  fixed = fixed.replace(/,\s*([}\]])/g, '$1');
+  try { return JSON.parse(fixed); } catch {}
+
+  return null;
+}
+
 export interface GeminiAnalysis {
   intent: string;
   keywords: string[];
@@ -32,12 +60,17 @@ async function callGemini(
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: options?.temperature ?? 0.3,
-      maxOutputTokens: 1024,
+      maxOutputTokens: 4096,
     },
   };
 
   if (options?.json) {
     body.generationConfig.responseMimeType = 'application/json';
+  }
+
+  // gemini-2.5 계열은 thinking 토큰을 별도로 소비하므로 thinkingBudget=0으로 비활성화
+  if (model.includes('2.5')) {
+    body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
   const res = await fetch(url, {
@@ -84,8 +117,8 @@ export async function analyzeQuery(
 JSON 외 다른 텍스트는 출력하지 마세요.`;
 
   const text = await callGemini(apiKey, model, prompt, { json: true, temperature: 0.1 });
-  try {
-    const parsed = JSON.parse(text);
+  const parsed = robustJsonParse(text);
+  if (parsed) {
     return {
       intent: String(parsed.intent ?? '기타'),
       keywords: Array.isArray(parsed.keywords) ? parsed.keywords.map(String) : [],
@@ -93,16 +126,14 @@ JSON 외 다른 텍스트는 출력하지 마세요.`;
       confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,
       is_sensitive: !!parsed.is_sensitive,
     };
-  } catch {
-    // 파싱 실패 시 기본값
-    return {
-      intent: '기타',
-      keywords: [],
-      normalized_query: question,
-      confidence: 0.3,
-      is_sensitive: false,
-    };
   }
+  return {
+    intent: '기타',
+    keywords: [],
+    normalized_query: question,
+    confidence: 0.3,
+    is_sensitive: false,
+  };
 }
 
 /**
@@ -124,32 +155,44 @@ export async function generateAnswer(
           )
           .join('\n\n');
 
-  const prompt = `당신은 친절하고 정확한 한국어 고객 응대 AI 상담사입니다.
-아래 [내부 문서]에 근거하여 [고객 문의]에 답변하세요.
+  const prompt = `당신은 스터디큐브 시스템(키오스크 + 관리자페이지)을 운영하는 **점주(=센터 관리자)**를 지원하는 한국어 기술지원 어시스턴트입니다.
+질문자는 일반 고객이 아니라 매장을 운영하는 점주이므로, 운영자에게 보고/안내하는 어투로 정확하고 실무적으로 답변하세요.
+아래 [내부 문서]에 근거하여 [점주 문의]에 답변합니다.
 
-규칙:
-1. 반드시 [내부 문서] 내용에 근거하여 답변하고, 추측이나 환각(hallucination)을 피하세요.
-2. 문서에 정보가 없으면 "관련 자료를 찾지 못했습니다"라고 명시하고 confidence를 0.3 이하로 설정하세요.
-3. 답변은 정중한 존댓말로 4~8문장 이내로 작성하세요.
-4. 답변에 사용한 문서의 id를 used_sources 배열에 포함하세요.
-5. JSON 형식으로만 응답하세요.
+[작성 규칙]
+1. 호칭/어투: 상대를 "점주님" 또는 "관리자님"으로 호칭하고, 정중하지만 군더더기 없는 실무용 존댓말을 사용합니다.
+   - 권장 표현: "~확인하실 수 있습니다", "~설정하시면 됩니다", "~기능을 사용하시기 바랍니다"
+   - 지양 표현: "고객님", "이용에 불편을 드려 죄송합니다", 과도한 사과·감성 멘트
+2. 구조: 다음 순서를 따르되, 해당 정보가 없으면 그 항목은 생략합니다.
+   ① 한 줄 요약 (질문에 대한 결론)
+   ② 처리 경로 / 메뉴 위치 (예: "관리자페이지 > 사용자관리 > 메모")
+   ③ 단계별 절차 (1) 2) 3) ... 형태, 화면명·버튼명은 따옴표로 명시)
+   ④ 주의사항·옵션 설정 (관리자페이지에서 설정해야 동작하는 옵션, 권한 제한, 부관리자 제약 등)
+   ⑤ 추가 안내 (관련 메뉴, 추가로 점검할 항목, 고객센터 1577-3119 안내는 불가피한 경우에만)
+3. 상세도: 화면 위치·버튼명·옵션명·필드명·기본값·제약 조건을 [내부 문서]에서 추출해 구체적으로 적습니다.
+   문서에 명시된 수치(예: "최대 5년", "60일", "분당 60회")는 반드시 그대로 인용합니다.
+4. 길이: 7~14문장 또는 절차 단계가 충분히 이해되도록 작성하되, 불필요한 미사여구는 제거합니다.
+   필요하면 줄바꿈으로 단계/항목을 구분합니다.
+5. 근거 충실성: [내부 문서]에 없는 사실은 만들지 않습니다. 정보가 부족하면 "현재 문서에서 확인되는 범위는 ~ 이며, 그 외 항목은 1577-3119로 확인이 필요합니다"라고 명시하고 confidence를 0.3 이하로 둡니다.
+6. 사용한 문서 id를 used_sources 배열에 모두 포함합니다.
+7. JSON 형식으로만 응답하세요. answer_text 안에는 줄바꿈(\\n) 사용을 허용합니다.
 
 [내부 문서]
 ${ctxBlock}
 
-[고객 문의]
+[점주 문의]
 "${question}"
 
 [출력 JSON 스키마]
 {
-  "answer_text": "고객에게 보여줄 한국어 답변",
+  "answer_text": "점주에게 보여줄 한국어 답변(7~14문장, 절차는 단계별로 줄바꿈)",
   "confidence": 0.0~1.0 신뢰도,
   "used_sources": [참조한 문서 id 배열, 없으면 []]
 }`;
 
   const text = await callGemini(apiKey, model, prompt, { json: true, temperature: 0.3 });
-  try {
-    const parsed = JSON.parse(text);
+  const parsed = robustJsonParse(text);
+  if (parsed) {
     return {
       answer_text: String(parsed.answer_text ?? '답변을 생성하지 못했습니다.'),
       confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.4,
@@ -157,11 +200,11 @@ ${ctxBlock}
         ? parsed.used_sources.map((x: any) => Number(x)).filter((n: number) => !isNaN(n))
         : [],
     };
-  } catch {
-    return {
-      answer_text: text || '답변 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.',
-      confidence: 0.3,
-      used_sources: [],
-    };
   }
+  // 파싱 실패: 텍스트 자체가 답변일 가능성도 있으므로 그대로 반환
+  return {
+    answer_text: text || '답변 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+    confidence: 0.3,
+    used_sources: [],
+  };
 }

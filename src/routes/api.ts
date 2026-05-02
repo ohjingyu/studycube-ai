@@ -257,6 +257,91 @@ api.get('/admin/escalations', async (c) => {
   return c.json({ escalations: results ?? [] });
 });
 
+// 에스컬레이션 인라인 답변 (상담원이 직접 답변 작성 → responses 저장 + 해결 처리)
+api.post('/admin/escalations/:id/reply', async (c) => {
+  const id = Number(c.req.param('id'));
+  const body = await c.req.json<{
+    answer_text: string;
+    agent_id?: number;
+    resolution_note?: string;
+    close?: boolean; // true 면 escalation 을 resolved 로 마감 + inquiry 도 answered 로 갱신
+  }>();
+
+  if (!body.answer_text || body.answer_text.trim().length < 2) {
+    return c.json({ error: '답변 내용을 2자 이상 입력해 주세요.' }, 400);
+  }
+
+  // 에스컬레이션과 연결된 inquiry 조회
+  const esc = await c.env.DB.prepare(
+    'SELECT id, inquiry_id, status FROM escalations WHERE id = ?'
+  )
+    .bind(id)
+    .first<{ id: number; inquiry_id: number; status: string }>();
+  if (!esc) return c.json({ error: 'Escalation not found' }, 404);
+
+  const inquiryId = esc.inquiry_id;
+  const close = body.close !== false; // 기본 true (바로 마감)
+
+  // 1) 상담원 답변을 responses 테이블에 저장 (source = 'agent')
+  const respResult = await c.env.DB.prepare(
+    `INSERT INTO responses (inquiry_id, answer_text, source, confidence, model_name)
+     VALUES (?, ?, 'agent', 1.0, 'human-agent')`
+  )
+    .bind(inquiryId, body.answer_text.trim())
+    .run();
+  const responseId = Number(respResult.meta.last_row_id);
+
+  // 2) 에스컬레이션 상태 업데이트
+  if (close) {
+    await c.env.DB.prepare(
+      `UPDATE escalations
+       SET status = 'resolved',
+           resolved_at = CURRENT_TIMESTAMP,
+           assigned_agent_id = COALESCE(?, assigned_agent_id),
+           resolution_note = COALESCE(?, resolution_note)
+       WHERE id = ?`
+    )
+      .bind(body.agent_id ?? null, body.resolution_note ?? null, id)
+      .run();
+
+    // 3) 문의 상태도 answered 로 (상담원 답변 완료)
+    await c.env.DB.prepare(
+      "UPDATE inquiries SET status = 'answered' WHERE id = ?"
+    )
+      .bind(inquiryId)
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE escalations
+       SET status = 'in_progress',
+           assigned_agent_id = COALESCE(?, assigned_agent_id),
+           resolution_note = COALESCE(?, resolution_note)
+       WHERE id = ?`
+    )
+      .bind(body.agent_id ?? null, body.resolution_note ?? null, id)
+      .run();
+  }
+
+  // 4) 운영 로그
+  await c.env.DB.prepare(
+    `INSERT INTO operation_logs (inquiry_id, level, event, message, payload)
+     VALUES (?, 'info', 'agent_reply', ?, ?)`
+  )
+    .bind(
+      inquiryId,
+      close ? '상담원 인라인 답변 - 에스컬레이션 마감' : '상담원 인라인 답변 - 진행중',
+      JSON.stringify({ escalation_id: id, response_id: responseId, agent_id: body.agent_id ?? null })
+    )
+    .run();
+
+  return c.json({
+    ok: true,
+    response_id: responseId,
+    inquiry_id: inquiryId,
+    escalation_status: close ? 'resolved' : 'in_progress',
+  });
+});
+
 // 에스컬레이션 처리 (할당 / 해결)
 api.patch('/admin/escalations/:id', async (c) => {
   const id = Number(c.req.param('id'));

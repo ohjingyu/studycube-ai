@@ -82,13 +82,24 @@ export async function processInquiry(
     )
     .run();
 
-  // 정책 차단: 민감/분쟁성 문의는 즉시 에스컬레이션
-  if (analysis.is_sensitive) {
+  // 정책 차단: 명확한 분쟁/법적 키워드가 있는 경우만 즉시 에스컬레이션
+  // (단순 결제/환불 문의는 자동 응대 가능하므로 제외)
+  const blockKeywords = ['소송', '고소', '신고', '분쟁', '환불거부', '주민등록', '주민번호', '카드번호', '계좌번호'];
+  const hasBlockKeyword =
+    analysis.is_sensitive &&
+    (blockKeywords.some(k => questionText.includes(k)) ||
+     analysis.keywords.some(k => blockKeywords.some(b => k.includes(b))));
+  if (hasBlockKeyword) {
     return await escalate(db, inquiryId, 'policy_block', '민감/분쟁성 문의 정책 이관', questionText, analysis);
   }
 
-  // 2) FR-03 문서 검색 (RAG)
-  const docs = await searchDocuments(db, analysis.normalized_query || questionText, 3);
+  // 2) FR-03 문서 검색 (RAG): 원본 + 정규화 질의 + 키워드를 결합하여 재현율 향상
+  const searchInput = [
+    questionText,
+    analysis.normalized_query || '',
+    analysis.keywords.join(' ')
+  ].filter(Boolean).join(' ');
+  const docs = await searchDocuments(db, searchInput, 3);
   await logEvent(db, inquiryId, 'info', 'rag_search', `문서 ${docs.length}건 검색됨`, {
     docs: docs.map((d) => ({ id: d.id, sim: d.similarity })),
   });
@@ -99,6 +110,7 @@ export async function processInquiry(
   let source: 'gemini' | 'faq_template' | 'agent' = 'gemini';
   let used_sources: number[] = [];
 
+  let geminiFailed = false;
   if (geminiApiKey) {
     try {
       const gen = await generateAnswer(geminiApiKey, geminiModel, questionText, docs);
@@ -106,21 +118,35 @@ export async function processInquiry(
       confidence = gen.confidence;
       used_sources = gen.used_sources;
     } catch (err: any) {
-      await logEvent(db, inquiryId, 'error', 'generate_error', String(err?.message ?? err));
+      geminiFailed = true;
+      const msg = String(err?.message ?? err);
+      await logEvent(db, inquiryId, 'error', 'generate_error', msg);
+      // 429(Quota) 등 호출 실패 시: RAG 검색 결과가 있으면 발췌 답변으로 폴백
+      if (docs.length > 0) {
+        const topDoc = docs[0];
+        answer_text = `점주님, 문의하신 내용은 아래 내부 가이드 문서를 기준으로 안내드립니다.\n\n[참고 문서] ${topDoc.title}\n\n${topDoc.content}\n\n※ 현재 AI 답변 생성이 일시적으로 지연되어 가이드 문서 발췌로 회신드렸습니다. 추가 옵션 적용이나 화면별 세부 절차가 필요하시면 1577-3119(내선 안내)로 문의해 주시기 바랍니다.`;
+        confidence = Math.min(0.7, topDoc.similarity + 0.35);
+        used_sources = [topDoc.id];
+        source = 'gemini';
+        await logEvent(db, inquiryId, 'warn', 'rag_excerpt_fallback', 'Gemini 호출 실패 - RAG 발췌 답변으로 폴백');
+      }
     }
   } else if (docs.length > 0) {
     // Gemini 미설정 시: RAG 검색 결과 발췌 답변 (프로토타입 폴백)
     const topDoc = docs[0];
-    answer_text = `안녕하세요. 문의하신 내용에 대해 내부 문서 기반으로 답변드립니다.\n\n[${topDoc.title}]\n${topDoc.content}\n\n추가 도움이 필요하시면 상담원에게 이관해 드리겠습니다.`;
+    answer_text = `점주님, 문의하신 내용은 아래 내부 가이드 문서를 기준으로 안내드립니다.\n\n[참고 문서] ${topDoc.title}\n\n${topDoc.content}\n\n※ 추가 옵션 적용이나 화면별 세부 절차가 필요하시면 1577-3119로 문의해 주시기 바랍니다.`;
     confidence = Math.min(0.75, topDoc.similarity + 0.35);
     used_sources = [topDoc.id];
     source = 'gemini';
     await logEvent(db, inquiryId, 'info', 'rag_only_fallback', 'Gemini 미설정 - RAG 발췌 답변');
   }
 
-  // 4) FR-09 폴백: 답변 생성 실패 시 FAQ 템플릿
-  if (!answer_text || confidence < 0.2) {
-    const faq = await findFaq(db, analysis.normalized_query || questionText);
+  // 4) FR-09 폴백: 답변 생성 실패 시에만 FAQ 템플릿 사용
+  // (RAG 결과가 충분한데 confidence만 낮은 경우는 FAQ로 덮어쓰지 않음)
+  const noAnswer = !answer_text || answer_text.trim().length < 10;
+  const noContext = docs.length === 0;
+  if (noAnswer && noContext) {
+    const faq = await findFaq(db, (analysis.normalized_query || '') + ' ' + questionText);
     if (faq) {
       answer_text = faq.answer;
       confidence = Math.max(confidence, 0.6);
@@ -235,7 +261,7 @@ async function escalate(
   await logEvent(db, inquiryId, 'warn', 'escalated', message, { reason });
 
   const fallbackText =
-    '문의해 주신 내용은 정확한 답변을 위해 담당 상담원에게 이관되었습니다. 영업일 기준 1일 이내에 등록된 연락처로 답변드리겠습니다.';
+    '점주님, 문의하신 내용은 정확한 안내를 위해 담당 상담원에게 이관되었습니다. 영업일 기준 1일 이내에 등록된 연락처로 회신드리겠습니다. 긴급 사안일 경우 1577-3119(평일 09:00~18:00)로 직접 문의 주시기 바랍니다.';
 
   return {
     inquiry_id: inquiryId,

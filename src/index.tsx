@@ -115,62 +115,129 @@ app.get('/form', (c) => {
       </header>
 
       <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-8">
+        {/* 등록 절차 안내 (3단계) */}
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-4">
+          <h2 class="text-base font-semibold mb-3 text-slate-800">
+            <i class="fas fa-circle-info text-blue-600 mr-2"></i>문의 등록은 이렇게 진행됩니다
+          </h2>
+          <ol class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+            <li class="flex gap-3 p-3 rounded-lg bg-blue-50 border border-blue-100">
+              <span class="flex-shrink-0 w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold">1</span>
+              <div>
+                <div class="font-semibold text-slate-800">정보 입력</div>
+                <div class="text-xs text-slate-600 mt-0.5">이름·이메일과 문의 내용을 작성해 주세요. 답변은 입력하신 이메일로 전달됩니다.</div>
+              </div>
+            </li>
+            <li class="flex gap-3 p-3 rounded-lg bg-indigo-50 border border-indigo-100">
+              <span class="flex-shrink-0 w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">2</span>
+              <div>
+                <div class="font-semibold text-slate-800">AI 자동 분석·답변</div>
+                <div class="text-xs text-slate-600 mt-0.5">스터디큐브 가이드 문서를 근거로 즉시 답변을 생성합니다(평균 5초 내).</div>
+              </div>
+            </li>
+            <li class="flex gap-3 p-3 rounded-lg bg-emerald-50 border border-emerald-100">
+              <span class="flex-shrink-0 w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">3</span>
+              <div>
+                <div class="font-semibold text-slate-800">필요 시 상담원 이관</div>
+                <div class="text-xs text-slate-600 mt-0.5">신뢰도가 낮으면 자동으로 담당 상담원에게 이관되어 영업일 기준 1일 내 회신드립니다.</div>
+              </div>
+            </li>
+          </ol>
+        </section>
+
+        {/* 작성 팁 */}
+        <section class="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-4 text-sm text-amber-900">
+          <div class="font-semibold mb-1"><i class="fas fa-lightbulb mr-1"></i>더 빠르고 정확한 답변을 받으려면</div>
+          <ul class="list-disc list-inside text-xs space-y-0.5 text-amber-800">
+            <li>발생한 화면(키오스크/관리자페이지/모바일앱)을 함께 적어주세요.</li>
+            <li>오류 메시지·시간·좌석 번호 등 구체적 정보가 있으면 도움이 됩니다.</li>
+            <li>긴급 장애·결제 오류는 고객센터 <strong>1577-3119</strong>로 직접 연락 가능합니다.</li>
+          </ul>
+        </section>
+
+        {/* 입력 폼 */}
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 class="text-xl font-bold mb-1">문의 등록</h2>
+          <h2 class="text-xl font-bold mb-1">문의 등록 양식</h2>
           <p class="text-sm text-slate-500 mb-6">
-            아래 양식을 작성해 주시면 AI가 빠르게 답변드리며, 필요 시 담당 상담원이 연락드립니다.
+            <span class="text-red-500">*</span> 표시 항목은 필수입니다.
           </p>
 
           <form id="form-inquiry" class="space-y-4">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-sm font-medium text-slate-700 mb-1">이름</label>
+                <label class="block text-sm font-medium text-slate-700 mb-1">
+                  이름 <span class="text-red-500">*</span>
+                </label>
                 <input
                   name="customer_name"
                   type="text"
                   required
+                  placeholder="홍길동"
                   class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label class="block text-sm font-medium text-slate-700 mb-1">이메일</label>
+                <label class="block text-sm font-medium text-slate-700 mb-1">
+                  이메일 <span class="text-red-500">*</span>
+                  <span class="text-xs text-slate-400 font-normal ml-1">답변 수신용</span>
+                </label>
                 <input
                   name="customer_email"
                   type="email"
                   required
+                  placeholder="example@email.com"
                   class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
             <div>
-              <label class="block text-sm font-medium text-slate-700 mb-1">채널</label>
+              <label class="block text-sm font-medium text-slate-700 mb-1">
+                접수 채널
+                <span class="text-xs text-slate-400 font-normal ml-1">통계용 분류</span>
+              </label>
               <select
                 name="channel"
                 class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="form">입력 폼</option>
-                <option value="email">이메일</option>
+                <option value="form">입력 폼(웹사이트에서 직접 작성)</option>
+                <option value="email">이메일(메일로 받은 문의)</option>
               </select>
             </div>
             <div>
-              <label class="block text-sm font-medium text-slate-700 mb-1">문의 내용</label>
+              <label class="block text-sm font-medium text-slate-700 mb-1">
+                문의 내용 <span class="text-red-500">*</span>
+                <span class="text-xs text-slate-400 font-normal ml-1">최소 2자 이상</span>
+              </label>
               <textarea
                 name="question_text"
                 required
-                rows={6}
-                placeholder="문의 내용을 자세히 작성해 주세요"
+                rows={7}
+                minLength={2}
+                maxLength={2000}
+                placeholder="예) 키오스크에서 비밀번호를 잊어버려 로그인이 안 됩니다. 가입한 휴대폰 번호도 변경되어 인증번호 수신이 어렵습니다. 어떻게 처리해야 할까요?"
                 class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               ></textarea>
+              <div class="flex justify-between text-xs text-slate-400 mt-1">
+                <span><i class="fas fa-shield-halved mr-1"></i>입력하신 내용은 응대 목적으로만 사용됩니다.</span>
+                <span id="char-count">0 / 2000</span>
+              </div>
             </div>
             <button
               type="submit"
-              class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium flex items-center justify-center gap-2"
+              id="submit-btn"
+              class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium flex items-center justify-center gap-2 disabled:bg-slate-400 disabled:cursor-not-allowed"
             >
-              <i class="fas fa-paper-plane"></i>문의 제출
+              <i class="fas fa-paper-plane"></i>문의 제출하기
             </button>
           </form>
 
           <div id="form-result" class="mt-6 hidden"></div>
+        </div>
+
+        {/* 도움말 */}
+        <div class="mt-4 text-center text-xs text-slate-500">
+          <i class="fas fa-headset mr-1"></i>고객센터 1577-3119 (평일 09:00~18:00, 점심 12:00~13:00 응대 지연)
+          · 카카오톡 채널 <strong>스터디큐브m</strong>
         </div>
       </main>
 
